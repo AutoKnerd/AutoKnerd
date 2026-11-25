@@ -14,10 +14,11 @@ import { ClientOnly } from "../../_kia/ClientOnly";
 import { readFeed as readTracker, isTrackerData } from "../../_kia/feed";
 import { insights, ownBands, type HistoryRow } from "../../_kia/insights";
 import { PatternsPanel } from "../../_kia/Patterns";
+import { paulEmailFor, paulEmailStatus, clock, PAUL_EMAIL_START, PAUL_EMAILS_THROUGH } from "../../_kia/paul-emails";
 
 // Enrollment Runway for Paul and Anthony: the same roster runway and past-class view as Andrew's page, built from
-// the Wingspan session counts the extension pulls every hour. They send no reminder emails and their rosters
-// aren't pulled, so there is no email or analysis section.
+// the Wingspan session counts the extension pulls every hour. Their rosters aren't pulled. Anthony sends no
+// reminder emails; Paul sends a "Starting NOW" email before class, shown per class from the copies he CCs Andrew on.
 export const dynamic = "force-dynamic";
 const WHO: Record<string, { short: "Paul" | "Anthony"; full: string }> = {
   paul: { short: "Paul", full: "Paul Reilly" },
@@ -72,6 +73,15 @@ export default async function TrainerRunway({ params, searchParams }: { params: 
   const past = done.filter((r) => r[2] >= PAST_FROM).sort((a, b) => (a[2] + mins(a[3])).localeCompare(b[2] + mins(b[3])));
   const pe = past.reduce((a, r) => a + r[6], 0), px = past.reduce((a, r) => a + r[7], 0);
   const paced = up.filter((u) => u.pill !== "early"), soft = paced.filter((u) => u.pill === "soft" || u.pill === "lag");
+  const isPaul = w.short === "Paul";
+  const mail = (r: SessionRow) => (isPaul ? paulEmailFor(r[2], r[3]) : undefined);
+  // Paul's emailed classes vs his own classes with no email, same family mix shown separately.
+  const pTally = (st: "yes" | "no", welcome: boolean) => {
+    const f = done.filter((r) => isWelcome(r[4]) === welcome && paulEmailStatus(r[2], r[3]) === st);
+    const e = f.reduce((a, r) => a + r[6], 0), x = f.reduce((a, r) => a + r[7], 0);
+    return { n: f.length, e, x, rate: e ? x / e : 0 };
+  };
+  const pt = isPaul ? { wy: pTally("yes", true), wn: pTally("no", true), ky: pTally("yes", false), kn: pTally("no", false) } : null;
   const upDays = [...new Set(up.map((u) => u.r[2]))], pastDays = [...new Set(past.map((r) => r[2]))];
 
   return (
@@ -81,7 +91,9 @@ export default async function TrainerRunway({ params, searchParams }: { params: 
         <h1 className={s.h1}>Enrollment Runway &middot; {w.full}</h1>
         {!feed ? <p className={s.note}>Couldn&rsquo;t load the data right now. Try again in a few minutes.</p> : (
           <>
-            <p className={s.sub}>{w.full}&rsquo;s Kia University virtual classes: where each roster stands, where it should land, and how many turned up in the classes behind. Enrollment counts come from Wingspan every hour; {w.short} sends no reminder emails, so there is no email column.</p>
+            <p className={s.sub}>{w.full}&rsquo;s Kia University virtual classes: where each roster stands, where it should land, and how many turned up in the classes behind. Enrollment counts come from Wingspan every hour; {isPaul
+              ? <> {w.short} sends a &ldquo;Your KU Training Session is Starting NOW&rdquo; email about 14 minutes before each class; each class shows when it went out and to how many people, from the copies he CCs Andrew on (logged through {md(PAUL_EMAILS_THROUGH)}).</>
+              : <> {w.short} sends no reminder emails, so there is no email column.</>}</p>
             <p className={s.stamp}>Wingspan sessions last pulled {feed.lastPull} ET &middot; attendance through {md(feed.through)} &middot; updates itself</p>
 
             <Tabs tabs={[["runway", "Runway"], ["patterns", "Patterns"], ["tracker", "vILT tracker"]]} panels={{
@@ -103,7 +115,7 @@ export default async function TrainerRunway({ params, searchParams }: { params: 
                 <div className={s.dayhead}><b>{md(day)}</b> {dow(day)} <span className={s.out}>{up.find((u) => u.r[2] === day)!.daysOut === 0 ? "today" : `${up.find((u) => u.r[2] === day)!.daysOut} day${up.find((u) => u.r[2] === day)!.daysOut === 1 ? "" : "s"} out`}</span></div>
                 {up.filter((u) => u.r[2] === day).map((u) => (
                   <div className={s.row} key={u.r[0]}>
-                    <div className={s.who}><div className={s.t}>{u.r[4]}</div><div className={s.meta}><span>{u.r[3]}</span></div></div>
+                    <div className={s.who}><div className={s.t}>{u.r[4]}</div><div className={s.meta}><span>{u.r[3]}</span>{mail(u.r) ? <span>Email sent {clock(mail(u.r)!.sent)} &middot; {mail(u.r)!.people} people</span> : isPaul && u.daysOut === 0 ? <span className={s.faint}>no email logged yet</span> : null}</div></div>
                     <div className={s.gaugeCol}>
                       <div className={s.track}>
                         <div className={s.segNow} style={{ width: pc(u.r[6]) }} />
@@ -128,6 +140,14 @@ export default async function TrainerRunway({ params, searchParams }: { params: 
               <div className={s.badCell}><span>Show rate</span><b>{pe ? pct(px / pe) : "—"}</b><small>Workshops {pct(wor.rate)} &middot; Welcome to Kia {pct(wel.rate)} (since Sep 2)</small></div>
               <div className={s.badCell}><span>No-shows</span><b>{(pe - px).toLocaleString("en-US")}</b></div>
             </section>
+            {pt ? (
+              <p className={s.note}><b>Email test.</b>{" "}
+                {pt.wy.n + pt.ky.n === 0 ? <>Paul began emailing every class on {md(PAUL_EMAIL_START)}; this fills in once those classes close in Wingspan.</> : <>
+                  {pt.wy.n ? <>Welcome to Kia: {pct(pt.wy.rate)} shown with the email ({pt.wy.n} class{pt.wy.n === 1 ? "" : "es"}, {pt.wy.x} of {pt.wy.e}) vs {pct(pt.wn.rate)} without ({pt.wn.n} classes). </> : null}
+                  {pt.ky.n ? <>Workshops: {pct(pt.ky.rate)} with the email ({pt.ky.n} class{pt.ky.n === 1 ? "" : "es"}, {pt.ky.x} of {pt.ky.e}) vs {pct(pt.kn.rate)} without ({pt.kn.n} classes). </> : null}
+                  {pt.wy.n + pt.ky.n < 10 ? "Too few emailed classes to call a result yet." : null} The Team Show Rate page has the significance test.</>}
+              </p>
+            ) : null}
             <div className={s.legend}><span><i className={s.swNow} /> Attended</span><span><i className={s.swTrack} /> Enrolled, did not attend</span></div>
             {pastDays.map((day) => (
               <div className={s.day} key={day}>
@@ -138,8 +158,8 @@ export default async function TrainerRunway({ params, searchParams }: { params: 
                   const label = { hot: "above average", pace: "typical", soft: "below average", lag: "well below average", early: "" }[pill] + (r[6] < 10 ? ` · ${r[6]}-person class` : "");
                   return (
                     <div className={s.row} key={r[0]}>
-                      <div className={s.who}><div className={s.t}>{r[4]}</div><div className={s.meta}><span>{r[3]}</span></div></div>
-                      <div className={s.gaugeCol}><div className={s.track}><div className={s.segNow} style={{ width: Math.round(p * 1000) / 10 + "%" }} /></div><div className={s.glabel}>{r[7]} of {r[6]} attended &middot; {r[6] - r[7]} no-show{r[6] - r[7] === 1 ? "" : "s"}</div></div>
+                      <div className={s.who}><div className={s.t}>{r[4]}</div><div className={s.meta}><span>{r[3]}</span>{mail(r) ? <span>Email {clock(mail(r)!.sent)} &middot; {mail(r)!.people} people</span> : isPaul && r[2] >= PAUL_EMAIL_START ? <span className={s.faint}>no email logged</span> : null}</div></div>
+                      <div className={s.gaugeCol}><div className={s.track}><div className={s.segNow} style={{ width: Math.round(p * 1000) / 10 + "%" }} /></div><div className={s.glabel}>{mail(r) ? <>{mail(r)!.people} emailed &middot; </> : null}{r[7]} of {r[6]} attended &middot; {r[6] - r[7]} no-show{r[6] - r[7] === 1 ? "" : "s"}</div></div>
                       <div className={s.sig}><span className={`${s.pill} ${s[pill]}`}>{Math.round(p * 100)}% shown</span><span className={s.idx}>{label}</span></div>
                       <SessionLinks id={r[0]} className={s.links} />
                     </div>

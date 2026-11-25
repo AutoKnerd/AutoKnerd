@@ -1,6 +1,7 @@
 // Team Show Rate maths, pure (no I/O). Input is the Apps Script "sessions" feed:
 // one row per Kia University vILT session from the Session Log the extension keeps current.
 
+import { paulEmailStatus } from "../_kia/paul-emails";
 export type Trainer = "Andrew" | "Anthony" | "Paul";
 export const TRAINERS: Trainer[] = ["Andrew", "Paul", "Anthony"];
 export const FULL: Record<Trainer, string> = { Andrew: "Andrew Sardone", Anthony: "Anthony Burkhardt", Paul: "Paul Reilly" };
@@ -88,11 +89,15 @@ export function build(feed: SessionsFeed) {
   const famRange: Record<Family, [number, number]> = { welcome: [Infinity, 0], workshop: [Infinity, 0] };
   const perSession: Record<Trainer, number[]> = { Andrew: [], Anthony: [], Paul: [] };
   const weeks: Record<string, Record<Trainer, Tally>> = {};
+  const paulTest = { yes: { welcome: empty(), workshop: empty() }, no: { welcome: empty(), workshop: empty() }, unknown: empty() };
 
   for (const r of rows) {
     const t = r[1], f = family(r[4]), h = r[2] >= SPLIT ? "after" : "before";
-    add(all[t], r); add(team, r); add(fam[f][t], r); add(famTeam[f], r); add(half[h][t], r);
-    if (f === "welcome") add(halfWelcome[h][t], r);
+    add(all[t], r); add(team, r); add(fam[f][t], r); add(famTeam[f], r);
+    // Paul's classes stay in the control group only while he sent no "Starting NOW" email.
+    const ps = t === "Paul" ? paulEmailStatus(r[2], r[3]) : "no";
+    if (t === "Paul") add(ps === "yes" ? paulTest.yes[f] : ps === "no" ? paulTest.no[f] : paulTest.unknown, r);
+    if (ps === "no") { add(half[h][t], r); if (f === "welcome") add(halfWelcome[h][t], r); }
     famRange[f] = [Math.min(famRange[f][0], r[6]), Math.max(famRange[f][1], r[6])];
     if (r[6] >= 10) perSession[t].push(r[7] / r[6]);
     const w = mondayOf(r[2]);
@@ -117,6 +122,7 @@ export function build(feed: SessionsFeed) {
   return {
     through, lastPull: feed.lastPull, asOf: feed.asOf,
     rows, noFigure: noFigure.length,
+    paul: { ...paulTest, welcome: zTest(paulTest.yes.welcome, paulTest.no.welcome), workshop: zTest(paulTest.yes.workshop, paulTest.no.workshop) },
     all, fam, famTeam, famRange, half, ctrlBefore, ctrlAfter, lift, liftWelcome, andrewBeforeAfter,
     weeks: weekKeys.map((w) => ({ w, t: weeks[w] })), team, spread,
     pairs: {

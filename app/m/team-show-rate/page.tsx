@@ -5,6 +5,7 @@ import { hasAccess } from "../_kia/gate";
 import { Gate } from "../_kia/PassGate";
 import { build, type SessionsFeed, type ShowRate, type Tally, type Trainer, type Family, TRAINERS, FULL, START, SPLIT, rate, pct, pts, pval, num, md } from "./stats";
 import s from "./showrate.module.css";
+import { PAUL_EMAIL_START, PAUL_EMAILS_THROUGH } from "../_kia/paul-emails";
 
 // Unlisted Team Show Rate page (ported from the claude.ai artifact). Every number, sentence with a number,
 // chart and table is computed from the Apps Script "sessions" feed, so the page stays current by itself.
@@ -98,7 +99,7 @@ function Report({ d }: { d: ShowRate }) {
       <div className={`${s.note} ${s.warn}`}>
         <b>{tie(d.lift.p) ? "The reminder programme cannot yet claim the lift." : "The reminder programme shows a measurable lift."}</b>{" "}
         Andrew&rsquo;s show rate went from {pct(rate(A.before.Andrew))} before {md(SPLIT)} to {pct(rate(A.after.Andrew))} after, {pts(chg("Andrew"))} points.
-        Paul moved {pts(chg("Paul"))} points and Anthony {pts(chg("Anthony"))} points over the same weeks with no reminder emails at all.
+        Paul moved {pts(chg("Paul"))} points and Anthony {pts(chg("Anthony"))} points over the same weeks with no reminder emails (Paul&rsquo;s classes with a &ldquo;Starting NOW&rdquo; email are left out of his figure).
         Andrew&rsquo;s excess above that shared movement is <b>{pts(d.lift.d)} points ({pval(d.lift.p)})</b>.
       </div>
 
@@ -167,7 +168,9 @@ function Report({ d }: { d: ShowRate }) {
       <div className={s.note}>
         <b>Paul and Anthony are the control group.</b>{" "}
         A before-and-after on one person cannot tell a working intervention from a rising tide. Paul and Anthony teach the same courses to the same dealer network over the same weeks, with no emails; together they moved {pts(tide)} points. On Welcome to Kia alone, Andrew&rsquo;s difference-in-differences is {pts(d.liftWelcome.d)} points ({pval(d.liftWelcome.p)}).
+        {" "}Since {md(PAUL_EMAIL_START)} Paul emails his classes, so those classes are no longer counted in the control group.
       </div>
+      <PaulTest d={d} />
 
       <h2 className={s.h2}>Week by week <span className={s.hint}>each point is that week&rsquo;s enrolled-weighted rate</span></h2>
       <div className={s.panel}><div className={s.chartscroll}><Weekly d={d} /></div></div>
@@ -283,5 +286,23 @@ function Weekly({ d }: { d: ShowRate }) {
       {labels.map((l) => <text key={l.t} className={s.dl} style={{ fill: COLOR[l.t] }} x={x1 + 9} y={l.y}>{l.t}</text>)}
       <line className={s.axis} x1={x0} y1={y0} x2={x1} y2={y0} />
     </svg>
+  );
+}
+
+// Paul's "Starting NOW" email, sent about 14 minutes before class: his emailed classes against his own
+// classes from Sep 2 with no email, split by course family so a Welcome-heavy week can't flatter it.
+function PaulTest({ d }: { d: ShowRate }) {
+  const P = d.paul, yes = P.yes.welcome.s + P.yes.workshop.s;
+  const line = (f: Family, title: string) => P.yes[f].s ? (
+    <span key={f}>{" "}<b>{title}:</b> {pct(rate(P.yes[f]))} with the email ({P.yes[f].s} class{P.yes[f].s === 1 ? "" : "es"}, {num(P.yes[f].x)} of {num(P.yes[f].n)}) vs {pct(rate(P.no[f]))} without ({P.no[f].s} classes), {pts(P[f].diff)} points ({pval(P[f].p)}).</span>
+  ) : null;
+  return (
+    <div className={s.note}>
+      <b>Paul&rsquo;s &ldquo;Starting NOW&rdquo; email test.</b>{" "}
+      {yes ? <>Paul now emails his class about 14 minutes before it starts. Emails logged through {md(PAUL_EMAILS_THROUGH)}, {yes} closed class{yes === 1 ? "" : "es"} so far.{line("welcome", "Welcome to Kia")}{line("workshop", "Workshops")}
+        {" "}{yes < 10 ? "Too few classes to call a result yet; read it as a first look." : ""}</>
+        : <>Paul started emailing his classes on {md(PAUL_EMAIL_START)}. The comparison fills in once those classes close in Wingspan.</>}
+      {P.unknown.s ? <> {P.unknown.s} of Paul&rsquo;s classes since {md(PAUL_EMAIL_START)} have no forwarded email yet and are left out of both sides.</> : null}
+    </div>
   );
 }
