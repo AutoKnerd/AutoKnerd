@@ -98,9 +98,12 @@ export function Tracker({ data, only }: { data: TrackerData; only?: Trainer }) {
 function Schedule({ D, asOf, who, cls, names }: { D: TrackerData["D"]; asOf: string; who: "all" | Trainer; cls: string; names: Trainer[] }) {
   const [copied, setCopied] = useState("");
   const mons = [...new Set(D.map((r) => ym(r[0])))].sort();
+  const firstMonth = mons[0];
+  // The live feed can contain results but no upcoming schedule rows.
+  if (!firstMonth) return <main className={s.main}><p className={s.empty}>No upcoming sessions are listed.</p></main>;
   const a = new Date(asOf);
-  const cur = isNaN(+a) ? mons[0] : a.getFullYear() + "-" + String(a.getMonth() + 1).padStart(2, "0");
-  const m0 = mons.includes(cur) ? cur : mons[0];
+  const cur = isNaN(+a) ? firstMonth : a.getFullYear() + "-" + String(a.getMonth() + 1).padStart(2, "0");
+  const m0 = mons.includes(cur) ? cur : firstMonth;
   const label = (m: string) => MONTHS[+m.slice(5) - 1];
 
   const rows = D.filter((r) => (who === "all" || r[4] === who) && (!cls || r[5] === cls));
