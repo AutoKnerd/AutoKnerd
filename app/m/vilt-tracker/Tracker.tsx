@@ -35,18 +35,28 @@ export function Tracker({ data, only }: { data: TrackerData; only?: Trainer }) {
   const names: Trainer[] = only ? [only] : NAMES;
   const [who, setWho] = useState<"all" | Trainer>(only || "all");
   const [cls, setCls] = useState("");
-  const [view, setView] = useState<"schedule" | "results">("schedule");
+  const [view, setView] = useState<"schedule" | number>("schedule");
+  // Expose the incoming year before its first import, while keeping the current
+  // year's actual data and the prior year's archived summary distinct.
+  const nextYear = meta.year + 1;
+  const showNext = meta.year === 2026 || D.some((r) => Number(r[0].slice(6, 10)) === nextYear);
+  const years = [...(prev ? [meta.year - 1] : []), meta.year, ...(showNext ? [nextYear] : [])];
 
   useEffect(() => {
     if (only) return; // embedded: views switch by button, the host page owns the URL hash
-    const sync = () => setView(location.hash === "#results" ? "results" : "schedule");
+    const sync = () => {
+      const hash = location.hash;
+      const match = /^#results-(\d{4})$/.exec(hash);
+      setView(hash === "#results" ? meta.year : match ? Number(match[1]) : "schedule");
+    };
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, [only]);
+  }, [only, meta.year]);
 
   const classes = useMemo(() => [...new Set(D.map((r) => r[5]))].sort(), [D]);
   const windowEnd = meta.windowLabel.split(" – ").pop();
+  const selectedView = view === "schedule" || (only ? view === meta.year : years.includes(view)) ? view : "schedule";
 
   return (
     <div className={`${s.wrap} ${only ? s.embed : ""}`}>
@@ -54,17 +64,19 @@ export function Tracker({ data, only }: { data: TrackerData; only?: Trainer }) {
         <h1 className={s.h1}>vILT Live Tracker</h1>
         <p className={s.sub}>
           Kia University virtual classes taught by Andrew Sardone, Anthony Burkhardt and Paul Reilly: the schedule through {windowEnd} with
-          registration links, and {meta.year} results so far.
+          registration links, and annual training results.
         </p>
       </header>}
 
       <nav className={s.views} aria-label="Views">
         {only ? <>
-          <button type="button" aria-current={view === "schedule" ? "page" : undefined} onClick={() => setView("schedule")}>Upcoming schedule</button>
-          <button type="button" aria-current={view === "results" ? "page" : undefined} onClick={() => setView("results")}>{meta.year} results</button>
+          <button type="button" aria-current={selectedView === "schedule" ? "page" : undefined} onClick={() => setView("schedule")}>Upcoming schedule</button>
+          <button type="button" aria-current={selectedView === meta.year ? "page" : undefined} onClick={() => setView(meta.year)}>{meta.year} results</button>
         </> : <>
-          <a href="#schedule" aria-current={view === "schedule" ? "page" : undefined}>Upcoming schedule</a>
-          <a href="#results" aria-current={view === "results" ? "page" : undefined}>{meta.year} results</a>
+          <a href="#schedule" aria-current={selectedView === "schedule" ? "page" : undefined}>Upcoming schedule</a>
+          {years.map((year) => (
+            <a key={year} href={`#results-${year}`} aria-current={selectedView === year ? "page" : undefined}>{year} results</a>
+          ))}
         </>}
       </nav>
 
@@ -76,7 +88,7 @@ export function Tracker({ data, only }: { data: TrackerData; only?: Trainer }) {
             {t}
           </button>
         ))}
-        {view === "schedule" && (
+        {selectedView === "schedule" && (
           <select aria-label="Filter by class" value={cls} onChange={(e) => setCls(e.target.value)}>
             <option value="">All classes</option>
             {classes.map((c) => (
@@ -86,12 +98,42 @@ export function Tracker({ data, only }: { data: TrackerData; only?: Trainer }) {
         )}
       </div>
 
-      {view === "schedule" ? <Schedule D={D} asOf={meta.asOf} who={who} cls={cls} names={names} /> : (
+      {selectedView === "schedule" ? <Schedule D={D} asOf={meta.asOf} who={who} cls={cls} names={names} /> : selectedView === meta.year ? (
         <Results meta={meta} H={H} M={M} TD={TD} TDM={TDM} prev={prev} who={who} names={names} />
+      ) : (
+        <YearSummary year={selectedView} previous={selectedView === meta.year - 1 ? prev : null} names={names} who={who} />
       )}
 
       {meta.lastPull && <p className={s.stamp}>Last pulled from Kia University {meta.lastPull} ET</p>}
     </div>
+  );
+}
+
+function YearSummary({ year, previous, names, who }: {
+  year: number;
+  previous: TrackerData["prev"];
+  names: Trainer[];
+  who: "all" | Trainer;
+}) {
+  return (
+    <main className={s.main}>
+      <p className={s.note}>{previous
+        ? `${year} final results. The detailed annual records are retained in the tracker spreadsheet.`
+        : `No ${year} results imported yet. Completed sessions will appear here automatically as the new year's data arrives.`}</p>
+      <div className={s.stats}>
+        {names.map((t) => {
+          const x = previous?.[t];
+          return (
+            <div key={t} className={`${s.stat} ${who !== "all" && who !== t ? s.dim : ""}`}>
+              <span>{FULL[t]}</span>
+              <b>{n(x?.attended ?? 0)} attended</b>
+              <small>{x?.days ?? 0} training days · {x?.sessions ?? 0} completed sessions</small>
+              {!previous && <small>Awaiting first results import</small>}
+            </div>
+          );
+        })}
+      </div>
+    </main>
   );
 }
 
